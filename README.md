@@ -152,3 +152,25 @@ from sampling_design import block_means
 result = block_means([0,2,2,4,100], 2)
 # {'mean': 2.0, 'standard_error': 1.0, 'blocks': 2, 'remainder': 1}
 ```
+
+## `StratifiedRun` 可恢复的两阶段抽样
+
+```python
+from sampling_design import StratifiedDesign, StratifiedRun, run_stratified
+
+population = {"east": (2, 4, 1, 8, 3), "west": (4, 7, 3, 9, 1)}
+design = StratifiedDesign(tuple((key, len(rows)) for key, rows in population.items()),
+                         budget=8, pilot_per_stratum=2, seed=17)
+report = run_stratified(design, lambda key, unit: population[key][unit])
+print(report.total, report.standard_error)
+
+run = StratifiedRun(design)
+request = run.next_request()
+run.observe(request, population[request.stratum][request.unit])
+resumed = StratifiedRun.restore(design, run.journal)
+assert resumed.next_request() == run.next_request()
+```
+
+运行器先抽各层试点样本，再按剩余容量和试点方差确定正式样本配额。各非空剩余层至少抽两份或做普查。每个请求含阶段、层、序号和零基总体索引，可通过日志按相同设计恢复。惰性 Fisher–Yates 仅为已抽取单元维护交换状态，无需预先构造全量索引。
+
+估算将试点样本作为已知部分，用正式无放回样本估算余下总体，并计算有限总体方差。堆按边际收益分配额外配额，结合整数穷举测试验证容量和配额约束。
